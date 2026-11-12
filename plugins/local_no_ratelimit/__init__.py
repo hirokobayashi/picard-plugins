@@ -17,19 +17,34 @@ effect immediately on save; a server-address change needs a Picard restart.
 """
 PLUGIN_VERSION = "2.0"
 PLUGIN_API_VERSIONS = [
-    "2.0", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6",
-    "2.7", "2.8", "2.9", "2.10", "2.11", "2.12", "2.13",
+    "2.0",
+    "2.1",
+    "2.2",
+    "2.3",
+    "2.4",
+    "2.5",
+    "2.6",
+    "2.7",
+    "2.8",
+    "2.9",
+    "2.10",
+    "2.11",
+    "2.12",
+    "2.13",
 ]
 PLUGIN_LICENSE = "GPL-2.0-or-later"
 PLUGIN_LICENSE_URL = "https://www.gnu.org/licenses/gpl-2.0.html"
 
 from picard import config, log
 from picard.const import MUSICBRAINZ_SERVERS
-from picard.metadata import register_track_metadata_processor
 from picard.webservice import ratecontrol
 
+_IS_V3 = any(str(v).startswith("3") for v in __import__("picard").api_versions)
+if not _IS_V3:
+    from picard.metadata import register_track_metadata_processor
+
 DELAY_OPTION = "local_ratelimit_delay_ms"
-DEFAULT_DELAY_MS = 100   # ~10 requests/second; safe starting point for a mirror
+DEFAULT_DELAY_MS = 100  # ~10 requests/second; safe starting point for a mirror
 
 
 def _delay_ms():
@@ -53,29 +68,47 @@ def apply_delay():
         hostkey = (host, port)
         ratecontrol.set_minimum_delay(hostkey, delay)
         ratecontrol.REQUEST_DELAY[hostkey] = delay
-        log.info(
-            "Local mirror rate limit: %s ms/request for %s:%s",
-            delay, host, port)
+        log.info("Local mirror rate limit: %s ms/request for %s:%s", delay, host, port)
     else:
         log.info(
             "Local mirror rate limit: server %r is official MusicBrainz; "
-            "throttle left intact", host)
+            "throttle left intact",
+            host,
+        )
     return True
 
 
-# Apply at import if config is ready; otherwise on the first album load.
-if not apply_delay():
-    def _apply_on_first_track(album, metadata, track, release):
-        apply_delay()
-    register_track_metadata_processor(_apply_on_first_track)
+def restore_default_delay():
+    """On v3 disable, restore the mirror host's default delay."""
+    try:
+        host = config.setting["server_host"]
+        port = config.setting["server_port"]
+        if host and host not in MUSICBRAINZ_SERVERS:
+            ratecontrol.set_minimum_delay((host, port), 1000)
+            ratecontrol.REQUEST_DELAY[(host, port)] = 1000
+    except Exception:
+        pass
+
+
+# v2 path, unchanged: apply at import if config is ready, else on first track.
+if not _IS_V3:
+    if not apply_delay():
+
+        def _apply_on_first_track(album, metadata, track, release):
+            apply_delay()
+
+        register_track_metadata_processor(_apply_on_first_track)
 
 
 # ---- Options page (Options > Advanced > Local mirror rate limit) -----------
 # Wrapped so a UI-less context (e.g. tests) still loads the plugin cleanly.
 try:
-    from PyQt5 import QtWidgets
+    if _IS_V3:
+        from PyQt6 import QtWidgets
+    else:
+        from PyQt5 import QtWidgets
     from picard.config import IntOption
-    from picard.ui.options import OptionsPage, register_options_page
+    from picard.ui.options import OptionsPage
 
     class LocalRateLimitOptionsPage(OptionsPage):
         NAME = "local_ratelimit"
@@ -90,11 +123,12 @@ try:
                 "Minimum delay between requests to a self-hosted MusicBrainz "
                 "mirror (the server set in Options > General).\n\n"
                 "0 = no limit (fastest, but can overload a small mirror and "
-                "cause timeouts / 'exhausted max retries').\n"
+                "cause timeouts / 'exhausted max retries').\n\n"
                 "100 ms ≈ 10 req/s, 200 ms ≈ 5 req/s. Increase if you "
                 "see retry/timeout errors; decrease if the server keeps up.\n\n"
                 "Only applies when the server is not an official MusicBrainz "
-                "host.")
+                "host."
+            )
             info.setWordWrap(True)
             layout.addWidget(info)
             row = QtWidgets.QHBoxLayout()
@@ -113,8 +147,26 @@ try:
 
         def save(self):
             config.setting[DELAY_OPTION] = self.spin.value()
-            apply_delay()   # take effect immediately, no restart needed
+            apply_delay()  # take effect immediately, no restart needed
 
-    register_options_page(LocalRateLimitOptionsPage)
+    if not _IS_V3:
+        from picard.ui.options import register_options_page
+
+        register_options_page(LocalRateLimitOptionsPage)
 except Exception as e:  # pragma: no cover - UI not available
     log.debug("Local mirror rate limit: options page not registered (%r)", e)
+
+
+if _IS_V3:
+
+    def _apply_on_first_track_v3(api, track, metadata, track_node, release_node=None):
+        apply_delay()
+
+    def enable(api):
+        """Picard 3 lifecycle: the v2 option key and ratecontrol API are shared."""
+        apply_delay()
+        api.register_track_metadata_processor(_apply_on_first_track_v3)
+        api.register_options_page(LocalRateLimitOptionsPage)
+
+    def disable(api=None):
+        restore_default_delay()

@@ -1,0 +1,20 @@
+uuid = "d07daea1-6b98-4732-ab1f-f681a375a2df"
+name = "Local mirror rate limit"
+authors = ["Hirokazu Kobayashi"]
+maintainers = ["Hirokazu Kobayashi"]
+description = "Tunable request delay for a self-hosted MusicBrainz mirror; official hosts never changed."
+api = ["3.0"]
+version = "2.0"
+license = "GPL-2.0-or-later"
+license_url = "https://www.gnu.org/licenses/gpl-2.0.html"
+categories = ["networking"]
+min_python_version = "3.10"
+long_description = """
+Overrides Picard's built-in 1 request/second throttle when the configured
+MusicBrainz server is a self-hosted mirror, with a delay you can tune.
+
+The minimum delay per request is set in Options > Advanced > Local mirror
+rate limit. It applies ONLY when the configured server is NOT an official
+MusicBrainz host, so it can never affect musicbrainz.org. Runs on both
+Picard 2 and Picard 3.
+"""
