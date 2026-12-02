@@ -5,7 +5,7 @@ import unittest
 from picard.pluginmanager import PluginManager
 from picard.webservice import ratecontrol
 
-from plugin_test_case import PluginTestCase
+from test.plugin_test_case import PluginTestCase
 
 
 class LocalRateLimitTestCase(PluginTestCase):
